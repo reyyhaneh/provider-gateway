@@ -1,0 +1,6 @@
+Django>=5.2,<5.3
+psycopg[binary]>=3.2,<3.4
+redis>=5,<7
+httpx>=0.28,<0.29
+pytest>=8,<10
+pytest-django>=4,<5
