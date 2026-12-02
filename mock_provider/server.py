@@ -15,6 +15,8 @@ DELAY_SECONDS = float(
 
 
 class ProviderHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def do_POST(self):
         if self.path != "/v1/process":
             self.send_error(404)
