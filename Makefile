@@ -5,7 +5,7 @@ COMPOSE = $(DOCKER) compose
 SERVICE ?= web
 ARGS ?=
 
-.PHONY: help up down build restart reload ps logs test migrate migrations superuser shell bash dbshell check manage
+.PHONY: help up down build restart reload ps logs test migrate migrations superuser shell bash dbshell check manage benchmark
 
 help: ## Show available shortcuts
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -57,3 +57,6 @@ check: ## Run Django system checks
 
 manage: ## Run any Django command (example: ARGS="showmigrations")
 	$(COMPOSE) exec web python manage.py $(ARGS)
+
+benchmark: ## Run a paced load test (ARGS="--concurrency 1 --duration 60")
+	$(COMPOSE) exec -T web python scripts/benchmark.py $(ARGS)
