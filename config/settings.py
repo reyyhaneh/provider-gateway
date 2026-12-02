@@ -128,3 +128,17 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+
+# Gateway logs are JSON; Uvicorn keeps its standard server/access logs.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"gateway_json": {"()": "gateway.services.observability.JsonFormatter"}},
+    "handlers": {"gateway_console": {
+        "class": "logging.StreamHandler", "formatter": "gateway_json",
+    }},
+    "loggers": {"gateway": {
+        "handlers": ["gateway_console"], "level": "INFO", "propagate": False,
+    }},
+}

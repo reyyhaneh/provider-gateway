@@ -71,6 +71,9 @@ def test_exception_and_cancellation_audited(monkeypatch, exception, status, erro
 
 
 def test_database_failure_does_not_replace_completed_result(monkeypatch, caplog):
+    import logging
+    logger = logging.getLogger('gateway')
+    monkeypatch.setattr(logger, 'handlers', [*logger.handlers, caplog.handler])
     from django.http import JsonResponse
     async def processed(payload,record): return JsonResponse({'ok':True})
     monkeypatch.setattr(views,'_process_payload',processed)

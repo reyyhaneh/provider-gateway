@@ -9,6 +9,7 @@ class RequestRecord(models.Model):
     provider = models.CharField(max_length=32, blank=True)
     status_code = models.PositiveSmallIntegerField()
     upstream_status_code = models.PositiveSmallIntegerField(null=True, blank=True)
+    upstream_request_id = models.CharField(max_length=128, blank=True)
     duration_ms = models.PositiveIntegerField()
     request_bytes = models.PositiveIntegerField()
     response_bytes = models.PositiveIntegerField(default=0)

@@ -2,12 +2,14 @@
 import asyncio
 import json
 import time
+import uuid
 
 import httpx
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from .models import RequestRecord
+from .services.observability import metrics, update_context
 from .services.persistence import save_request_record
 
 from .services.traffic_control import (
@@ -50,7 +52,8 @@ async def process_request(request):
         )
 
     started_at = time.perf_counter()
-    record = RequestRecord(request_bytes=len(request.body), status_code=500, duration_ms=0)
+    request_id = getattr(request, "scope", {}).get("gateway_request_id") or uuid.uuid4()
+    record = RequestRecord(request_id=request_id, request_bytes=len(request.body), status_code=500, duration_ms=0)
     try:
         result = await _process_payload(payload, record)
     except asyncio.CancelledError:
@@ -67,6 +70,7 @@ async def process_request(request):
             error = f"Upstream HTTP {record.upstream_status_code}"
         else:
             error = json.loads(result.content).get("error", "Gateway error")
+    update_context(error=error)
     await save_request_record(record, started_at=started_at, response=result, error=error)
     result["X-Request-ID"] = str(record.request_id)
     return result
@@ -78,15 +82,28 @@ async def _process_payload(payload, record):
         controller = get_traffic_control()
         provider = await select_available_provider(controller)
         record.provider = provider.name
+        update_context(provider=provider.name)
         async with controller.admit(provider.name):
             async with asyncio.timeout(12.0):
                 response = await call_provider(
                     provider,
                     payload,
                     client=get_http_client(),
+                    request_id=str(record.request_id),
                 )
 
             record.upstream_status_code = response.status_code
+            upstream_id = response.headers.get("X-Request-ID", "")
+            if not upstream_id and len(response.content) <= 64 * 1024:
+                try:
+                    body = response.json()
+                    if isinstance(body, dict):
+                        upstream_id = body.get("request_id", "")
+                except ValueError:
+                    pass
+            record.upstream_request_id = upstream_id[:128] if isinstance(upstream_id, str) else ""
+            update_context(upstream_status_code=response.status_code,
+                           upstream_request_id=record.upstream_request_id)
             if response.status_code == 429:
                 retry_seconds = retry_after_seconds(response.headers.get("Retry-After"))
                 await controller.record_cooldown(provider.name, retry_seconds)
@@ -143,3 +160,13 @@ async def _process_payload(payload, record):
         result["Retry-After"] = str(retry_seconds)
     result["X-Provider"] = provider.name
     return result
+
+
+async def metrics_view(request):
+    if request.method != "GET":
+        response = JsonResponse({"error": "Method not allowed"}, status=405)
+        response["Allow"] = "GET"
+        return response
+    response = JsonResponse(metrics.snapshot())
+    response["Cache-Control"] = "no-store"
+    return response

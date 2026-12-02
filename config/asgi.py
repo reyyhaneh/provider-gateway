@@ -17,4 +17,8 @@ from gateway.services.connection_pool import ProviderPoolMiddleware
 
 from gateway.services.traffic_middleware import TrafficControlMiddleware
 
-application = TrafficControlMiddleware(ProviderPoolMiddleware(get_asgi_application()))
+from gateway.services.observability_middleware import ObservabilityMiddleware
+
+application = ObservabilityMiddleware(
+    TrafficControlMiddleware(ProviderPoolMiddleware(get_asgi_application()))
+)

@@ -41,6 +41,8 @@ async def call_provider(
     payload: dict,
     *,
     client: httpx.AsyncClient,
+    request_id: str | None = None,
 ) -> httpx.Response:
     # The ASGI lifespan owns this client; requests must not close it.
-    return await client.post(provider.url, json=payload)
+    headers = {"X-Request-ID": request_id} if request_id else {}
+    return await client.post(provider.url, json=payload, headers=headers)
