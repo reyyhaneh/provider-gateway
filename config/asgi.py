@@ -13,4 +13,8 @@ from django.core.asgi import get_asgi_application
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
-application = get_asgi_application()
+from gateway.services.connection_pool import ProviderPoolMiddleware
+
+from gateway.services.traffic_middleware import TrafficControlMiddleware
+
+application = TrafficControlMiddleware(ProviderPoolMiddleware(get_asgi_application()))

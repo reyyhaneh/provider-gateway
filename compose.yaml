@@ -14,6 +14,7 @@ services:
       --host 0.0.0.0
       --port 8000
       --reload
+      --limit-concurrency 100
     depends_on:
       db:
         condition: service_healthy

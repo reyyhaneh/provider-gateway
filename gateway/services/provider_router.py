@@ -28,18 +28,8 @@ def select_provider() -> Provider:
 async def call_provider(
     provider: Provider,
     payload: dict,
+    *,
+    client: httpx.AsyncClient,
 ) -> httpx.Response:
-    timeout = httpx.Timeout(
-        12.0,
-        connect=3.0,
-    )
-
-    async with httpx.AsyncClient(
-        timeout=timeout,
-    ) as client:
-        response = await client.post(
-            provider.url,
-            json=payload,
-        )
-
-    return response
+    # The ASGI lifespan owns this client; requests must not close it.
+    return await client.post(provider.url, json=payload)

@@ -1,10 +1,15 @@
 
+import asyncio
 import json
 
 import httpx
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
+from .services.traffic_control import (
+    GatewayBusy, ProviderRateLimited, TrafficControlUnavailable, get_traffic_control,
+)
+from .services.http_client import get_http_client
 from .services.provider_router import (
     call_provider,
     select_provider,
@@ -42,12 +47,31 @@ async def process_request(request):
     provider = select_provider()
 
     try:
-        response = await call_provider(
-            provider,
-            payload,
-        )
+        async with get_traffic_control().admit(provider.name):
+            async with asyncio.timeout(12.0):
+                response = await call_provider(
+                    provider,
+                    payload,
+                    client=get_http_client(),
+                )
 
-    except httpx.TimeoutException:
+    except (GatewayBusy, ProviderRateLimited, TrafficControlUnavailable) as exc:
+        if isinstance(exc, ProviderRateLimited):
+            status, error = 429, "Provider rate limit exceeded"
+        elif isinstance(exc, GatewayBusy):
+            status, error = 503, "Gateway or provider busy"
+        else:
+            status, error = 503, "Traffic control unavailable"
+        result = JsonResponse({"error": error, "provider": provider.name}, status=status)
+        result["Retry-After"] = "1"
+        return result
+
+    except httpx.PoolTimeout:
+        result = JsonResponse({"error": "Connection pool busy"}, status=503)
+        result["Retry-After"] = "1"
+        return result
+
+    except (httpx.TimeoutException, TimeoutError):
         return JsonResponse(
             {
                 "error": "Upstream timeout",
@@ -74,5 +98,7 @@ async def process_request(request):
         ),
     )
 
+    if response.status_code == 429:
+        result["Retry-After"] = response.headers.get("Retry-After", "1")
     result["X-Provider"] = provider.name
     return result
