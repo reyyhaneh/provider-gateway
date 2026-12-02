@@ -9,6 +9,11 @@ services:
       - .:/app
     ports:
       - "127.0.0.1:8000:8000"
+    command: >
+      uvicorn config.asgi:application
+      --host 0.0.0.0
+      --port 8000
+      --reload
     depends_on:
       db:
         condition: service_healthy
@@ -38,6 +43,36 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  
+  mock-a:
+    image: python:3.12-slim-bookworm
+    working_dir: /app
+    volumes:
+      - ./mock_provider:/app/mock_provider:ro
+    environment:
+      PROVIDER_NAME: A
+      DELAY_SECONDS: "0.5"
+    command: python -u mock_provider/server.py
+
+  mock-b:
+    image: python:3.12-slim-bookworm
+    working_dir: /app
+    volumes:
+      - ./mock_provider:/app/mock_provider:ro
+    environment:
+      PROVIDER_NAME: B
+      DELAY_SECONDS: "2"
+    command: python -u mock_provider/server.py
+
+  mock-c:
+    image: python:3.12-slim-bookworm
+    working_dir: /app
+    volumes:
+      - ./mock_provider:/app/mock_provider:ro
+    environment:
+      PROVIDER_NAME: C
+      DELAY_SECONDS: "3"
+    command: python -u mock_provider/server.py
 
 volumes:
   postgres_data:
