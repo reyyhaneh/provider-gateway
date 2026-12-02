@@ -1,10 +1,14 @@
 
 import asyncio
 import json
+import time
 
 import httpx
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
+
+from .models import RequestRecord
+from .services.persistence import save_request_record
 
 from .services.traffic_control import (
     GatewayBusy, ProviderRateLimited, TrafficControlUnavailable, get_traffic_control,
@@ -45,10 +49,35 @@ async def process_request(request):
             status=400,
         )
 
+    started_at = time.perf_counter()
+    record = RequestRecord(request_bytes=len(request.body), status_code=500, duration_ms=0)
+    try:
+        result = await _process_payload(payload, record)
+    except asyncio.CancelledError:
+        record.status_code = 499  # Internal audit value: client disconnected.
+        await save_request_record(record, started_at=started_at, error="Request cancelled")
+        raise
+    except Exception:
+        await save_request_record(record, started_at=started_at, error="Internal gateway error")
+        raise
+
+    error = ""
+    if result.status_code >= 400:
+        if record.upstream_status_code == result.status_code:
+            error = f"Upstream HTTP {record.upstream_status_code}"
+        else:
+            error = json.loads(result.content).get("error", "Gateway error")
+    await save_request_record(record, started_at=started_at, response=result, error=error)
+    result["X-Request-ID"] = str(record.request_id)
+    return result
+
+
+async def _process_payload(payload, record):
     provider = None
     try:
         controller = get_traffic_control()
         provider = await select_available_provider(controller)
+        record.provider = provider.name
         async with controller.admit(provider.name):
             async with asyncio.timeout(12.0):
                 response = await call_provider(
@@ -57,6 +86,7 @@ async def process_request(request):
                     client=get_http_client(),
                 )
 
+            record.upstream_status_code = response.status_code
             if response.status_code == 429:
                 retry_seconds = retry_after_seconds(response.headers.get("Retry-After"))
                 await controller.record_cooldown(provider.name, retry_seconds)
