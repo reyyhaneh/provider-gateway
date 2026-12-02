@@ -8,11 +8,14 @@ from contextlib import asynccontextmanager, contextmanager
 import redis.asyncio as redis
 from redis.exceptions import RedisError
 
+from .provider_cooldown import ProvidersCoolingDown
+
 logger = logging.getLogger(__name__)
 
 # All keys share a Redis hash tag. Redis time avoids worker clock skew.
 # A rolling one-second window prevents bursts at fixed-window boundaries.
 ADMIT_SCRIPT = """
+if redis.call('PTTL', KEYS[4]) > 0 then return 3 end
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 for i = 1, 2 do redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', now) end
@@ -32,6 +35,24 @@ RELEASE_SCRIPT = """
 redis.call('ZREM', KEYS[1], ARGV[1])
 redis.call('ZREM', KEYS[2], ARGV[1])
 return 1
+"""
+
+
+COOLDOWN_SCRIPT = """
+local remaining = redis.call('PTTL', KEYS[1])
+local duration = tonumber(ARGV[1])
+if duration > remaining and duration > 0 then
+    redis.call('SET', KEYS[1], '1', 'PX', duration)
+    return duration
+end
+return math.max(remaining, 0)
+"""
+COOLDOWN_STATUS_SCRIPT = """
+local result = {}
+for i, key in ipairs(KEYS) do
+    result[i] = math.max(redis.call('PTTL', key), 0)
+end
+return result
 """
 
 
@@ -85,16 +106,40 @@ class TrafficController:
         return (f"{prefix}:active:gateway", f"{prefix}:active:{provider}",
                 f"{prefix}:rate:{provider}")
 
+    def cooldown_key(self, provider):
+        return f"{{{self.namespace}}}:cooldown:{provider}"
+
+    async def cooldowns(self, providers):
+        try:
+            values = await self.redis.eval(
+                COOLDOWN_STATUS_SCRIPT, len(providers),
+                *(self.cooldown_key(p) for p in providers),
+            )
+            return dict(zip(providers, values))
+        except RedisError as exc:
+            raise TrafficControlUnavailable from exc
+
+    async def record_cooldown(self, provider, seconds):
+        try:
+            return await self.redis.eval(
+                COOLDOWN_SCRIPT, 1, self.cooldown_key(provider), seconds * 1000,
+            )
+        except RedisError as exc:
+            raise TrafficControlUnavailable from exc
+
     @asynccontextmanager
     async def admit(self, provider_name):
         keys = self.keys(provider_name)
         token = uuid.uuid4().hex
         try:
             result = await self.redis.eval(
-                ADMIT_SCRIPT, 3, *keys, self.gateway_limit,
+                ADMIT_SCRIPT, 4, *keys, self.cooldown_key(provider_name), self.gateway_limit,
                 self.provider_limits[provider_name], self.rate_limits[provider_name],
                 self.lease_ms, token,
             )
+            if result == 3:
+                remaining = (await self.cooldowns([provider_name]))[provider_name]
+                raise ProvidersCoolingDown(max(1, (remaining + 999) // 1000))
             if result == 1:
                 raise GatewayBusy
             if result == 2:

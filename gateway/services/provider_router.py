@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 import httpx
 
+from .provider_cooldown import ProvidersCoolingDown
+
 
 @dataclass(frozen=True)
 class Provider:
@@ -23,6 +25,15 @@ _counter = itertools.count()
 def select_provider() -> Provider:
     index = next(_counter) % len(PROVIDERS)
     return PROVIDERS[index]
+
+
+async def select_available_provider(controller) -> Provider:
+    remaining = await controller.cooldowns([p.name for p in PROVIDERS])
+    eligible = tuple(p for p in PROVIDERS if remaining[p.name] == 0)
+    if not eligible:
+        wait_ms = min(remaining.values())
+        raise ProvidersCoolingDown(max(1, (wait_ms + 999) // 1000))
+    return eligible[next(_counter) % len(eligible)]
 
 
 async def call_provider(

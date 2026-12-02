@@ -9,10 +9,11 @@ from django.views.decorators.csrf import csrf_exempt
 from .services.traffic_control import (
     GatewayBusy, ProviderRateLimited, TrafficControlUnavailable, get_traffic_control,
 )
+from .services.provider_cooldown import ProvidersCoolingDown, retry_after_seconds
 from .services.http_client import get_http_client
 from .services.provider_router import (
     call_provider,
-    select_provider,
+    select_available_provider,
 )
 
 
@@ -44,16 +45,26 @@ async def process_request(request):
             status=400,
         )
 
-    provider = select_provider()
-
+    provider = None
     try:
-        async with get_traffic_control().admit(provider.name):
+        controller = get_traffic_control()
+        provider = await select_available_provider(controller)
+        async with controller.admit(provider.name):
             async with asyncio.timeout(12.0):
                 response = await call_provider(
                     provider,
                     payload,
                     client=get_http_client(),
                 )
+
+            if response.status_code == 429:
+                retry_seconds = retry_after_seconds(response.headers.get("Retry-After"))
+                await controller.record_cooldown(provider.name, retry_seconds)
+
+    except ProvidersCoolingDown as exc:
+        result = JsonResponse({"error": "Providers cooling down"}, status=503)
+        result["Retry-After"] = str(exc.retry_after)
+        return result
 
     except (GatewayBusy, ProviderRateLimited, TrafficControlUnavailable) as exc:
         if isinstance(exc, ProviderRateLimited):
@@ -62,7 +73,7 @@ async def process_request(request):
             status, error = 503, "Gateway or provider busy"
         else:
             status, error = 503, "Traffic control unavailable"
-        result = JsonResponse({"error": error, "provider": provider.name}, status=status)
+        result = JsonResponse({"error": error, "provider": provider.name if provider else None}, status=status)
         result["Retry-After"] = "1"
         return result
 
@@ -99,6 +110,6 @@ async def process_request(request):
     )
 
     if response.status_code == 429:
-        result["Retry-After"] = response.headers.get("Retry-After", "1")
+        result["Retry-After"] = str(retry_seconds)
     result["X-Provider"] = provider.name
     return result
