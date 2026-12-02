@@ -20,7 +20,7 @@ async def real_controller():
 
 
 async def cleanup(c):
-    keys = list({key for p in 'ABC' for key in c.keys(p)})
+    keys = list({key for p in 'ABC' for key in (*c.keys(p), c.cooldown_key(p))})
     await c.redis.delete(*keys)
     await c.redis.aclose()
 
@@ -194,11 +194,18 @@ def test_oversized_chunked_body_is_rejected(monkeypatch):
 
 @pytest.mark.parametrize('exception,status', [(tc.GatewayBusy,503), (tc.ProviderRateLimited,429),
                                              (tc.TrafficControlUnavailable,503)])
+@pytest.mark.django_db(transaction=True)
 def test_view_maps_rejections_without_upstream_calls(monkeypatch, exception, status):
     monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "config.settings")
     from django.test import RequestFactory
     from gateway import views
+    from gateway.services.provider_router import PROVIDERS
+    async def select_available(controller):
+        return PROVIDERS[0]
+    monkeypatch.setattr(views, 'select_available_provider', select_available)
     class Controller:
+        async def record_cooldown(self, provider, seconds):
+            pass
         @asynccontextmanager
         async def admit(self, name):
             raise exception()
@@ -236,12 +243,19 @@ def test_lifecycle_starts_and_closes_both_resources():
 
 @pytest.mark.parametrize('outcome,status', [('ok',200), ('rate',429), ('timeout',504),
                                           ('connection',502), ('pool',503)])
+@pytest.mark.django_db(transaction=True)
 def test_view_upstream_results_release_admission(monkeypatch, outcome, status):
     monkeypatch.setenv('DJANGO_SETTINGS_MODULE', 'config.settings')
     from django.test import RequestFactory
     from gateway import views
+    from gateway.services.provider_router import PROVIDERS
+    async def select_available(controller):
+        return PROVIDERS[0]
+    monkeypatch.setattr(views, 'select_available_provider', select_available)
     released = []
     class Controller:
+        async def record_cooldown(self, provider, seconds):
+            pass
         @asynccontextmanager
         async def admit(self, name):
             try:
