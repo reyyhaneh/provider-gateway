@@ -69,9 +69,7 @@ they do not flush the shared Redis database.
 
 ## 2. Architectural overview and technology rationale
 
-![Implemented provider gateway architecture](diagrams/architecture.png)
-
-[Open the scalable SVG diagram](diagrams/architecture.svg).
+The architecture diagram is supplied separately from this repository.
 
 The main request path runs inside the web container. Redis holds quotas,
 reservations, and cooldowns; PostgreSQL stores metadata after processing.
