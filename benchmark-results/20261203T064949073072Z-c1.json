@@ -1,0 +1,93 @@
+{
+  "started_at_utc": "2026-12-03T06:49:49.073291+00:00",
+  "configuration": {
+    "url": "http://127.0.0.1:8000/api/v1/process/",
+    "concurrency": 1,
+    "duration_seconds": 60.0,
+    "rate_cap_rps": 5,
+    "timeout_seconds": 20,
+    "max_requests": 10000
+  },
+  "elapsed_seconds_including_drain": 60.028,
+  "stop_reason": "duration",
+  "requests_started": 25,
+  "requests_completed": 25,
+  "throughput_rps": 0.416,
+  "successful_rps": 0.366,
+  "non_success_rate": 0.12,
+  "http_status_counts": {
+    "200": 22,
+    "503": 3
+  },
+  "provider_counts": {
+    "A": 9,
+    "B": 8,
+    "C": 8
+  },
+  "client_error_counts": {},
+  "latency_all": {
+    "count": 25,
+    "average_ms": 2380.532,
+    "p95_ms": 5989.952,
+    "p99_ms": 7279.989
+  },
+  "latency_by_outcome": {
+    "success": {
+      "count": 22,
+      "average_ms": 2699.016,
+      "p95_ms": 5989.952,
+      "p99_ms": 7279.989
+    },
+    "gateway_rejections": {
+      "count": 0,
+      "average_ms": null,
+      "p95_ms": null,
+      "p99_ms": null
+    },
+    "upstream_errors": {
+      "count": 3,
+      "average_ms": 44.986,
+      "p95_ms": 76.157,
+      "p99_ms": 76.157
+    },
+    "gateway_other_errors": {
+      "count": 0,
+      "average_ms": null,
+      "p95_ms": null,
+      "p99_ms": null
+    },
+    "client_errors": {
+      "count": 0,
+      "average_ms": null,
+      "p95_ms": null,
+      "p99_ms": null
+    }
+  },
+  "latency_by_provider": {
+    "A": {
+      "count": 9,
+      "average_ms": 730.938,
+      "p95_ms": 1017.832,
+      "p99_ms": 1017.832
+    },
+    "B": {
+      "count": 8,
+      "average_ms": 4459.358,
+      "p95_ms": 7279.989,
+      "p99_ms": 7279.989
+    },
+    "C": {
+      "count": 8,
+      "average_ms": 2157.5,
+      "p95_ms": 3994.89,
+      "p99_ms": 3994.89
+    }
+  },
+  "notes": [
+    "Nearest-rank percentiles; small samples give unstable P95/P99.",
+    "Requests stop launching at duration; in-flight requests finish before results are written.",
+    "Closed-loop concurrency and a launch-rate cap; no retries. Not an open-loop capacity test.",
+    "Provider classification uses gateway X-Provider; missing provider information is unknown.",
+    "Latency by provider/all includes failures; use outcome success for successful-request latency."
+  ]
+}

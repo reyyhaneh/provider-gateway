@@ -44,7 +44,7 @@ def test_request_result_persisted(monkeypatch, outcome, status, upstream, error)
             response = await views.process_request(request)
         assert response.status_code == status
         row = await RequestRecord.objects.aget(request_id=response['X-Request-ID'])
-        assert row.provider == 'A'
+        assert row.provider == ('' if outcome == 'busy' else 'A')
         assert row.status_code == status
         assert row.upstream_status_code == upstream
         assert row.error == error

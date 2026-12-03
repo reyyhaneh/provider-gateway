@@ -18,6 +18,7 @@ from .services.traffic_control import (
 from .services.provider_cooldown import ProvidersCoolingDown, retry_after_seconds
 from .services.http_client import get_http_client
 from .services.provider_router import (
+    admit_available_provider,
     call_provider,
     select_available_provider,
 )
@@ -80,10 +81,10 @@ async def _process_payload(payload, record):
     provider = None
     try:
         controller = get_traffic_control()
-        provider = await select_available_provider(controller)
-        record.provider = provider.name
-        update_context(provider=provider.name)
-        async with controller.admit(provider.name):
+        preferred = await select_available_provider(controller)
+        async with admit_available_provider(controller, preferred) as provider:
+            record.provider = provider.name
+            update_context(provider=provider.name)
             async with asyncio.timeout(12.0):
                 response = await call_provider(
                     provider,

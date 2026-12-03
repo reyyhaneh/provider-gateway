@@ -20,7 +20,7 @@ local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 for i = 1, 2 do redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', now) end
 redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', now - 1000)
-if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then return 1 end
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then return 4 end
 if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[2]) then return 1 end
 if redis.call('ZCARD', KEYS[3]) >= tonumber(ARGV[3]) then return 2 end
 for i = 1, 2 do
@@ -58,6 +58,10 @@ return result
 
 class GatewayBusy(Exception):
     pass
+
+
+class GatewayAtCapacity(GatewayBusy):
+    """The shared gateway limit is full; another provider cannot help."""
 
 
 class ProviderRateLimited(Exception):
@@ -140,6 +144,8 @@ class TrafficController:
             if result == 3:
                 remaining = (await self.cooldowns([provider_name]))[provider_name]
                 raise ProvidersCoolingDown(max(1, (remaining + 999) // 1000))
+            if result == 4:
+                raise GatewayAtCapacity
             if result == 1:
                 raise GatewayBusy
             if result == 2:
